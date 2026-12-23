@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>Azan Clock remote</title>
+  <link rel="stylesheet" href="css/theme.css">
+  <link rel="stylesheet" href="css/panels.css">
+  <link rel="stylesheet" href="css/remote.css">
+</head>
+<body data-theme="green">
+  <form id="pairing" hidden>
+    <h1>Azan Clock</h1>
+    <label for="pin">Enter the PIN shown on the clock, in Settings, Remote.</label>
+    <input id="pin" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="000 000">
+    <p id="pin-error" role="alert"></p>
+    <button type="submit" class="button primary">Connect</button>
+  </form>
+
+  <div id="remote" hidden>
+    <header class="status">
+      <div>
+        <p id="next-name"></p>
+        <p id="next-time"></p>
+      </div>
+      <button type="button" id="mute" aria-pressed="false"></button>
+    </header>
+    <div id="offline" role="alert" hidden>The clock is not answering. Check it is on and on the same Wi-Fi.</div>
+    <div id="playing" hidden>
+      <p id="playing-title"></p>
+      <button type="button" id="stop" class="button primary">Stop</button>
+    </div>
+    <div id="tabs" class="tabs" role="tablist"></div>
+    <div id="panels" class="panels"></div>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script type="module" src="js/remote.js"></script>
+</body>
+</html>

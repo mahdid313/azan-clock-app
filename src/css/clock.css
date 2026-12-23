@@ -1,0 +1,76 @@
+/* The wall clock. Every size is in --u, set by fitScreen() in clock-view.js:
+   landscape is 100u wide and at least 50u tall, so one layout fits any phone. */
+
+html, body { height: 100%; overflow: hidden; }
+
+/* An eight-point star tiling, faint enough to notice only up close. */
+.pattern {
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; opacity: .055; background: rgb(var(--ink));
+  -webkit-mask: url('khatam.svg') center / calc(var(--u) * 11); mask: url('khatam.svg') center / calc(var(--u) * 11);
+}
+
+#stage { position: relative; display: flex; height: 100%; padding: calc(var(--u) * 2.4); }
+.left { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; padding: calc(var(--u) * 1.2) calc(var(--u) * 3) 0 calc(var(--u) * 1.4); }
+
+.dates { display: flex; justify-content: space-between; min-height: calc(var(--u) * 3.2); font-size: calc(var(--u) * 2.3); line-height: 1.4; }
+#hijri { color: rgba(var(--ink), .75); }
+
+.time-row { display: flex; align-items: flex-end; }
+/* --fit shrinks the time when it would not fit beside the board. */
+.time-row { --time: calc(var(--u) * 21 * var(--scale) * var(--fit, 1)); white-space: nowrap; }
+#time { font: 500 var(--time)/.8 var(--display); }
+.time-side { display: flex; flex-direction: column; justify-content: flex-end; margin-left: calc(var(--time) * .07); font: 400 calc(var(--time) * .25)/1 var(--display); color: rgba(var(--ink), .75); }
+#seconds { width: 1.3em; }
+#ampm { font-size: .7em; margin-bottom: .35em; }
+
+#now { display: flex; align-items: center; min-height: calc(var(--u) * 6); margin-top: calc(var(--u) * 2); font: 500 calc(var(--u) * 3.7 * var(--scale))/1.2 var(--display); color: var(--accent); word-spacing: .12em; }
+#now-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#battery { margin-left: auto; display: flex; align-items: center; font: 400 calc(var(--u) * 1.9)/1 var(--text); color: rgba(var(--ink), .75); }
+#battery .icon { width: calc(var(--u) * 3); height: calc(var(--u) * 3); margin-right: calc(var(--u) * .5); }
+#battery .level { stroke: none; fill: currentColor; }
+#stop { flex: none; min-height: 48px; margin-left: calc(var(--u) * 2.4); font: 500 calc(var(--u) * 2.2)/1 var(--text); background: var(--accent); color: var(--on-accent); }
+
+#arc { width: 100%; height: calc(var(--u) * 10.5); overflow: visible; fill: none; }
+#arc path { vector-effect: non-scaling-stroke; }
+.arc-fill { fill: var(--accent); opacity: .1; }
+.arc-night { stroke: rgba(var(--ink), .28); stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; }
+.arc-day { stroke: var(--accent); stroke-width: 3; }
+.arc-horizon { stroke: rgba(var(--ink), .22); stroke-width: 1; }
+.arc-prayer { fill: rgb(var(--ink)); }
+#sun.up { fill: var(--accent); stroke: var(--ground); stroke-width: 6; }
+#sun.down { fill: var(--ground); stroke: rgb(var(--ink)); stroke-width: 4; }
+
+#board { display: flex; flex-direction: column; flex: none; width: calc(var(--u) * 37); padding: calc(var(--u) * 1.6); border-radius: calc(var(--u) * 1.8); background: var(--raised); }
+.board-head { display: flex; align-items: center; padding: 0 0 calc(var(--u) * 1) calc(var(--u) * 1.6); }
+.board-head h1 { font: 500 calc(var(--u) * 2.3)/1 var(--display); }
+.tools { display: flex; margin-left: auto; }
+.tools button { display: flex; align-items: center; justify-content: center; width: 44px; margin-left: 2px; height: 44px; border-radius: 10px; color: rgba(var(--ink), .75); }
+/* Bigger on a tablet, never too small to tap on a phone. */
+.tools .icon { width: calc(var(--u) * 1.6 + 11px); height: calc(var(--u) * 1.6 + 11px); }
+.tools button:active { background: rgba(var(--ink), .15); }
+#mute[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+
+#rows { flex: 1; min-height: 0; display: flex; flex-direction: column; list-style: none; }
+.prayer { flex: 1; min-height: 0; display: flex; align-items: center; padding: 0 calc(var(--u) * 1.6); border-radius: calc(var(--u) * 1.1); font: 500 calc(var(--u) * 3.3 * var(--scale))/1 var(--display); word-spacing: .12em; }
+.prayer-arabic { margin-left: calc(var(--u) * 1.2); font-size: .66em; opacity: .85; white-space: nowrap; }
+.prayer-name { white-space: nowrap; }
+.prayer-time { margin-left: auto; padding-left: .3em; }
+.prayer.past { color: rgba(var(--ink), .62); }
+.prayer.next, .prayer.sounding { background: var(--accent); color: var(--on-accent); }
+.dense .prayer { font-size: calc(var(--u) * 2.8 * var(--scale)); word-spacing: .05em; }
+
+/* While the azan sounds, its row breathes. */
+.prayer.sounding { animation: breathe 3s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .72; } }
+
+body.portrait #stage { flex-direction: column; padding: calc(var(--u) * 3); }
+body.portrait .left { flex: 1; padding: calc(var(--u) * 2) calc(var(--u) * 1) calc(var(--u) * 3); }
+body.portrait #board { width: 100%; height: calc(var(--u) * 52); }
+body.portrait #arc { height: calc(var(--u) * 10.8); }
+
+#settings { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10; display: flex; flex-direction: column; background: var(--ground); }
+.settings-bar { display: flex; align-items: center; justify-content: space-between; padding: 4px 12px 0; border-bottom: 1px solid rgba(var(--ink), .14); }
+#close-settings { display: flex; flex: none; align-items: center; justify-content: center; width: 52px; height: 52px; }
+#panels { flex: 1; min-height: 0; }
+
+#dimmer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; background: #000; opacity: 0; pointer-events: none; }

@@ -1,116 +1,50 @@
-# 🕌 Azan Clock - Transform Old Phones into Prayer Clocks
+# Azan Clock
 
-A full-screen, 24/7 Islamic prayer time display app built with Capacitor. Turn any old Android phone into a dedicated prayer clock with automatic azan playback, scheduled duas, and periodic tasbeeh reminders.
+Turns an old Android phone into a prayer clock for the wall. It shows the time and the day's prayer times, plays the azan, plays the duas you schedule and gives tasbeeh reminders. You can control it from another phone on the same Wi-Fi.
 
----
+- [USER_GUIDE.md](USER_GUIDE.md): setting up and using the clock
+- [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md): making the APK
+- [UPDATE_SYSTEM.md](UPDATE_SYSTEM.md): sending new timetables to clocks (optional)
 
-## ✨ Features
-
-### Core Display
-- ✅ Live clock with date display
-- ✅ Prayer times (Fajr, Sunrise, Zohr, Maghrib)
-- ✅ Countdown to next prayer
-- ✅ Tomorrow's prayer times (after Maghrib)
-- ✅ Battery indicator
-
-### Audio System
-- ✅ Automatic azan playback at prayer times
-- ✅ 26 scheduled duas (daily, weekly, Kumayl, Nudba, etc.)
-- ✅ Periodic tasbeeh reminders
-- ✅ Independent volume controls for each type
-- ✅ Smart priority system (Azan > Duas > Tasbeeh)
-
-### Customization
-- ✅ 3 color themes (Green, Blue, Purple)
-- ✅ Light/Dark mode
-- ✅ Font size options (S/M/L/XL)
-- ✅ 12/24 hour format
-- ✅ Screen brightness control
-- ✅ Auto-dim at night
-
-### Technical
-- ✅ Works 100% offline after first launch
-- ✅ Auto-updates from GitHub
-- ✅ Screen always on (wake lock)
-- ✅ Landscape orientation locked
-- ✅ Fullscreen mode
-- ✅ Works on Android 5.0+
-
----
-
-## 🚀 Quick Start
-
-### 1. Install Dependencies
+## Try it on a computer
 
 ```bash
 npm install
+npm start
 ```
 
-### 2. Replace Placeholder Audio
+Then open http://localhost:8080. Everything works there except the remote, which needs the Android app.
 
-Copy your real MP3 files to:
-- `src/Azan/` (5 files)
-- `src/Duas/` (26 files)
-- `src/Tasbeeh/` (4 files)
+## What plays when
 
-### 3. Build APK
+All sound goes through one player (`src/js/audio-player.js`) with fixed rules:
 
-```bash
-npm run build
+| | When something else is playing |
+|---|---|
+| **Azan** | Always plays, and stops whatever was on |
+| **Dua** | Waits for an azan or another dua to finish; replaces a tasbeeh |
+| **Tasbeeh** | Is skipped. Also skipped within 5 minutes of an azan (adjustable) |
+
+If an azan recording is missing or damaged, a soft chime plays instead.
+
+## Where things are
+
+```
+src/                    the app (this folder is packed into the APK)
+  index.html            the clock              remote.html   the phone remote
+  css/theme.css         colours and fonts: start here to restyle
+  css/clock.css         the clock screen       css/panels.css   settings
+  js/app.js             starts everything and connects the parts below
+  js/scheduler.js       what is due now        js/audio-player.js   what may sound
+  js/prayer-times.js    timetables and BST     js/timetables.js     where they are kept
+  js/settings.js        settings, and the only code that changes them
+  js/clock-view.js      draws the clock        js/panels.js   settings screens, shared with the remote
+  js/remote-host.js     the clock's side of the remote      js/remote.js   the phone's side
+  js/catalog.js         the list of recordings and cities
+  Timing/               timetables             Azan/ Duas/ Tasbeeh/   your recordings (not in git)
+android/app/src/main/java/com/azanclock/app/
+  RemoteServer.java     the small web server behind the remote
+test/                   npm test
 ```
 
-Output: `android/app/build/outputs/apk/debug/app-debug.apk`
-
-**See `BUILD_INSTRUCTIONS.md` for detailed steps.**
-
----
-
-## 📖 Documentation
-
-- **BUILD_INSTRUCTIONS.md** - How to build and modify
-- **UPDATE_SYSTEM.md** - Setting up auto-updates
-- **USER_GUIDE.md** - For end users
-
----
-
-## 📦 What's Included
-
-- ✅ Complete Capacitor project
-- ✅ Your HTML app integrated
-- ✅ 35 placeholder MP3 files
-- ✅ Sample prayer timing CSV
-- ✅ Auto-update system
-- ✅ Comprehensive documentation
-
----
-
-## 🔄 Update System
-
-Users get new prayer timings automatically via GitHub:
-1. Upload new CSV to GitHub
-2. Update version.json
-3. Users auto-update on next launch
-
-**See UPDATE_SYSTEM.md for setup.**
-
----
-
-## 🛠️ Making Changes
-
-All code is in `src/index.html`:
-1. Edit the HTML file
-2. Test in browser
-3. Run `npm run build`
-4. Install new APK
-
----
-
-## 📱 Requirements
-
-- Node.js 16+
-- Android Studio
-- Android 5.0+ device
-
----
-
-**Built with ❤️ for the Muslim community**
+The code avoids newer browser features (such as `?.` and flexbox `gap`) because old phones often have an old WebView.

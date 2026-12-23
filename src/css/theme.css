@@ -1,0 +1,64 @@
+/* Colours, type and basic controls. Shared by the clock and the remote.
+   To restyle the app, start with the variables below. */
+
+@font-face { font-family: 'Reem Kufi'; src: url('../fonts/reem-kufi-latin-wght-normal.woff2') format('woff2'); font-weight: 400 700; font-display: block; unicode-range: U+0000-00FF, U+2000-206F; }
+@font-face { font-family: 'Reem Kufi'; src: url('../fonts/reem-kufi-arabic-wght-normal.woff2') format('woff2'); font-weight: 400 700; font-display: block; unicode-range: U+0600-06FF, U+FB50-FDFF, U+FE70-FEFC; }
+@font-face { font-family: 'Readex Pro'; src: url('../fonts/readex-pro-latin-wght-normal.woff2') format('woff2'); font-weight: 160 700; font-display: block; unicode-range: U+0000-00FF, U+2000-206F; }
+
+:root {
+  --display: 'Reem Kufi', 'Trebuchet MS', sans-serif; /* time, prayer names, Arabic */
+  --text: 'Readex Pro', 'Segoe UI', Roboto, sans-serif; /* everything else */
+}
+
+/* ground: page   raised: board and cards   ink: text (as r,g,b)
+   accent: next prayer, sun, switches   on-accent: text on the accent */
+body { --ground: #0a2a22; --raised: #103a2f; --ink: 244, 238, 222; --accent: #e8b84f; --on-accent: #1d1602; }
+body[data-theme='blue'] { --ground: #0b1f3f; --raised: #132d56; --ink: 230, 239, 250; --accent: #72c8ea; --on-accent: #04202c; }
+body[data-theme='purple'] { --ground: #211437; --raised: #30204d; --ink: 242, 233, 247; --accent: #eba0c4; --on-accent: #2e0a1d; }
+body[data-theme='black'] { --ground: #000; --raised: #101010; --ink: 226, 226, 226; --accent: #e08e45; --on-accent: #1f0f00; }
+body.light { --ground: #e3ede4; --raised: #f3f8f3; --ink: 14, 48, 38; --accent: #8a5a00; --on-accent: #fff; }
+body.light[data-theme='blue'] { --ground: #dfe9f5; --raised: #f2f7fc; --ink: 13, 37, 71; --accent: #0b628a; }
+body.light[data-theme='purple'] { --ground: #ece3f3; --raised: #f8f3fb; --ink: 47, 23, 70; --accent: #96306a; }
+body.light[data-theme='black'] { --ground: #fff; --raised: #f1f1f1; --ink: 20, 20, 20; --accent: #96480a; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  background: var(--ground);
+  color: rgb(var(--ink));
+  font-family: var(--text);
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select { font: inherit; color: inherit; }
+button { background: none; border: 0; cursor: pointer; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.icon { width: 24px; height: 24px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+.button {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0 20px 0 14px; border-radius: 10px;
+  background: rgba(var(--ink), .1); font-weight: 500; white-space: nowrap;
+}
+.button .icon { margin-right: 8px; }
+.button:active { background: rgba(var(--ink), .2); }
+.button.primary { background: var(--accent); color: var(--on-accent); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 30; width: 90%; max-width: 520px;
+  padding: 14px 20px; border-radius: 10px; text-align: center; line-height: 1.4;
+  background: rgb(var(--ink)); color: var(--ground);
+  opacity: 0; visibility: hidden; transform: translate(-50%, 12px);
+  transition: opacity .2s, transform .2s, visibility .2s;
+}
+.toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* The same button shows either icon, depending on whether sound is muted. */
+#mute .icon + .icon, #mute[aria-pressed='true'] .icon { display: none; }
+#mute[aria-pressed='true'] .icon + .icon { display: block; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

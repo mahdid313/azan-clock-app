@@ -1,3 +1,10 @@
-*.mp3 
-*.wav 
-*.m4a 
+# Dependencies: run `npm install`
+node_modules/
+
+# Audio is not stored in git. Keep your recordings in src/Azan, src/Duas and src/Tasbeeh
+*.mp3
+*.wav
+*.m4a
+
+.DS_Store
+Thumbs.db

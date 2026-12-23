@@ -1,0 +1,165 @@
+// The page another phone, tablet or laptop opens to control the clock.
+// It is served by the clock itself (see RemoteServer.java).
+
+import { applyLook } from './clock-view.js';
+import { $, h, icon, setText, toast } from './dom.js';
+import { createPanels, mountTabs } from './panels.js';
+import { applyCommand } from './settings.js';
+
+const PIN = 'azanClockPin';
+const POLL = 1500;
+// After a change here, trust our own copy for a moment: the clock's next
+// report may have been written just before the change reached it.
+const SETTLE = 1500;
+
+let pin = window.location.hash.slice(1) || localStorage.getItem(PIN) || '';
+let state = null;
+let changedAt = 0;
+let lastNotice = null;
+let misses = 0;
+let pollTimer;
+
+function api(path, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 6000);
+  const request = Object.assign({ signal: controller.signal }, options, { headers: { 'X-Azan-Pin': pin } });
+  const done = () => clearTimeout(timer);
+  return fetch(`/api/${path}`, request).then((res) => {
+    done();
+    if (res.ok) return res;
+    const err = new Error(`HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }, (err) => { done(); throw err; });
+}
+
+// --- commands: one at a time and in order; a slider sends only its latest value ---
+
+const outbox = [];
+let sending = false;
+
+function send(command) {
+  if (state) {
+    changedAt = Date.now();
+    if (command.type === 'mute') state.muted = command.value;
+    else state.settings = applyCommand(state.settings, command);
+    draw();
+  }
+  const last = outbox[outbox.length - 1];
+  if (last && command.type === 'set' && last.type === 'set' && last.key === command.key) outbox.pop();
+  outbox.push(command);
+  flush();
+}
+
+function flush() {
+  if (sending || !outbox.length) return;
+  sending = true;
+  const command = outbox.shift();
+  api('command', { method: 'POST', body: JSON.stringify(command) }).then(() => {
+    sending = false;
+    if (outbox.length) flush();
+    else schedulePoll(250);
+  }).catch((err) => {
+    sending = false;
+    outbox.length = 0;
+    changedAt = 0;
+    handleFailure(err);
+    if (!err.status) toast('That did not reach the clock. Try again.');
+  });
+}
+
+// --- state ---
+
+function schedulePoll(delay) {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, delay);
+}
+
+function poll() {
+  api('state').then((res) => res.json()).then((next) => {
+    misses = 0;
+    $('offline').hidden = true;
+    const settling = state && (sending || outbox.length || Date.now() - changedAt < SETTLE);
+    state = settling ? Object.assign({}, next, { settings: state.settings, muted: state.muted }) : next;
+    localStorage.setItem(PIN, pin);
+    if (window.location.hash) window.history.replaceState(null, '', window.location.pathname);
+    if (lastNotice !== null && next.notice && next.notice.id !== lastNotice) toast(next.notice.text);
+    lastNotice = next.notice ? next.notice.id : 0;
+    $('pairing').hidden = true;
+    $('remote').hidden = false;
+    draw();
+    schedulePoll(POLL);
+  }).catch(handleFailure);
+}
+
+function handleFailure(err) {
+  if (err.status === 401 || err.status === 429) {
+    clearTimeout(pollTimer);
+    const message = err.status === 429 ? 'Too many wrong PINs. Wait a minute, then try again.'
+      : pin ? 'That PIN is not right. Check the clock and try again.' : '';
+    if (err.status === 401) { pin = ''; localStorage.removeItem(PIN); }
+    $('remote').hidden = true;
+    $('pairing').hidden = false;
+    $('pin-error').textContent = message;
+    return;
+  }
+  misses += 1;
+  if (misses > 1) {
+    $('offline').hidden = false;
+    if (!state) { $('remote').hidden = false; }
+  }
+  schedulePoll(POLL);
+}
+
+// --- screen ---
+
+const panels = createPanels(send);
+
+function homePanel() {
+  const board = h('ol', { id: 'remote-board' });
+  const node = h('div', { class: 'panel', id: 'panel-home' },
+    h('section', { class: 'group' }, h('h3', { id: 'remote-day' }, 'Today'), board),
+    h('section', { class: 'group' }, h('h3', {}, 'Volume'), panels.volumes()));
+  return { id: 'home', title: 'Now', node };
+}
+
+function drawBoard() {
+  const board = $('remote-board');
+  setText($('remote-day'), state.board.tomorrow ? 'Tomorrow' : 'Today');
+  const key = JSON.stringify(state.board);
+  if (board.dataset.key === key) return;
+  board.dataset.key = key;
+  board.textContent = '';
+  state.board.rows.forEach((r) => board.appendChild(
+    h('li', { class: r.next ? 'next' : r.past ? 'past' : '' }, h('span', {}, r.name), h('span', {}, r.time))));
+}
+
+function draw() {
+  applyLook(state.settings);
+  const { next, playing } = state;
+  const hours = next ? Math.floor(next.minutes / 60) : 0;
+  setText($('next-name'), next ? next.name : 'No times');
+  setText($('next-time'), next ? `in ${hours ? `${hours}h ` : ''}${next.minutes % 60}m` : 'for today in this timetable');
+  $('mute').setAttribute('aria-pressed', String(state.muted));
+  setText($('mute-label'), state.muted ? 'Muted' : 'Sound on');
+  $('playing').hidden = !playing;
+  if (playing) setText($('playing-title'), playing.title + (playing.queued ? `, then ${playing.queued} more` : ''));
+  drawBoard();
+  panels.sync(state);
+}
+
+$('mute').append(icon('sound'), icon('muted'), h('span', { id: 'mute-label' }, 'Sound on'));
+$('stop').prepend(icon('stop'));
+mountTabs($('tabs'), $('panels'), [homePanel()].concat(panels.sections));
+$('mute').addEventListener('click', () => send({ type: 'mute', value: !state.muted }));
+$('stop').addEventListener('click', () => send({ type: 'stop' }));
+$('pairing').addEventListener('submit', (e) => {
+  e.preventDefault();
+  pin = $('pin').value.replace(/\D/g, '');
+  $('pin-error').textContent = pin.length === 6 ? '' : 'The PIN has six digits.';
+  if (pin.length === 6) poll();
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state) schedulePoll(0); });
+
+if (pin) poll();
+else $('pairing').hidden = false;

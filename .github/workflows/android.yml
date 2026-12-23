@@ -1,0 +1,32 @@
+# Runs every test and builds the Android app on each push.
+# The APK made here has no recordings in it (they are not in git), so it is for
+# checking that the app builds and runs. Use `npm run build` for the real one.
+name: Android build
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm test
+      - run: npx cap sync android
+      - run: ./gradlew testDebugUnitTest assembleDebug lintDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: azan-clock-debug-without-recordings
+          path: android/app/build/outputs/apk/debug/app-debug.apk

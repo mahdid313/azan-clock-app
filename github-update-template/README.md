@@ -18,10 +18,7 @@ Contains CSV files with prayer times.
 2. Upload `version.json` to root
 3. Create `Timing/` folder
 4. Upload CSV files to `Timing/`
-5. Update your app's URL in `src/index.html`:
-   ```javascript
-   const updateURL = 'https://raw.githubusercontent.com/YOUR_USERNAME/azan-clock-updates/main/version.json';
-   ```
+5. Set `UPDATE_URL` in the app's `src/js/updates.js` (see `UPDATE_SYSTEM.md`)
 
 ---
 
