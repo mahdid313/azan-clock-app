@@ -52,9 +52,25 @@ const player = new AudioPlayer({
   onChange() {
     const item = player.current;
     state.playing = item && { kind: item.kind, title: item.title, prayer: item.prayer, queued: player.queue.length };
+    trackPosition();
     refresh();
   },
 });
+
+/** Notes when the current sound began, so phones acting as speakers can line up with it. */
+function trackPosition() {
+  const item = player.current;
+  if (!item || !state.playing) return;
+  const { audio } = player;
+  const id = player.loads;
+  let { startedAt } = state.playing;
+  if (state.playing.id !== id) startedAt = null;
+  if (!audio.paused && audio.currentTime > 0) {
+    const began = Math.round(Date.now() - audio.currentTime * 1000);
+    if (!startedAt || Math.abs(began - startedAt) > 60) startedAt = began;
+  }
+  Object.assign(state.playing, { id, startedAt, file: item.file, chime: Boolean(item.fellBack) });
+}
 
 /** Fills in the real file and title, e.g. which tasbeeh's turn it is. */
 function prepare(event) {
@@ -171,6 +187,7 @@ function tick() {
   const now = Date.now();
   playDueEvents(now);
   player.watch(now);
+  trackPosition();
   refresh();
 }
 
@@ -198,6 +215,13 @@ $('open-remote').addEventListener('click', () => openSettings('remote'));
 $('close-settings').addEventListener('click', closeSettings);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('settings').hidden) closeSettings(); });
 window.addEventListener('resize', () => { fitScreen(); refresh(); });
+
+// Tell the speakers the moment a sound is really under way, not a second later.
+$('audio').addEventListener('timeupdate', () => {
+  if (!state.playing || state.playing.startedAt) return;
+  trackPosition();
+  refresh();
+});
 
 fitScreen();
 applyLook(state.settings);

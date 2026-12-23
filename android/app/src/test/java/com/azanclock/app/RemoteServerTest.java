@@ -26,6 +26,7 @@ public class RemoteServerTest {
     @Before
     public void start() throws IOException {
         server = new RemoteServer(path -> {
+            if (path.equals("Duas/Juz 30.mp3")) return new ByteArrayInputStream("0123456789".getBytes(StandardCharsets.UTF_8));
             if (!path.equals("remote.html") && !path.equals("js/remote.js")) throw new FileNotFoundException(path);
             return new ByteArrayInputStream(("file " + path).getBytes(StandardCharsets.UTF_8));
         }, commands::add);
@@ -70,7 +71,7 @@ public class RemoteServerTest {
 
     @Test
     public void refusesFilesOutsideTheRemote() throws IOException {
-        for (String path : new String[] {"/index.html", "/../secret", "/js/../../x.js", "/js/%2e%2e/x.js", "/Azan/a.mp3", "//etc/passwd"}) {
+        for (String path : new String[] {"/index.html", "/../secret", "/js/../../x.js", "/js/%2e%2e/x.js", "/Azan/missing.mp3", "/Azan/../js/remote.js", "/Duas/%2e%2e/x.mp3", "/Timing/a.mp3", "//etc/passwd"}) {
             assertEquals(path, 404, status(get(path, null)));
         }
     }
@@ -104,6 +105,30 @@ public class RemoteServerTest {
     public void missingPinDoesNotCountAsAGuess() throws IOException {
         for (int i = 0; i < 20; i++) get("/api/state", null);
         assertEquals(200, status(get("/api/state", PIN)));
+    }
+
+    private String part(String range) throws IOException {
+        return raw("GET /Duas/Juz%2030.mp3 HTTP/1.1\r\nRange: " + range + "\r\n\r\n");
+    }
+
+    @Test
+    public void streamsRecordingsWholeOrInParts() throws IOException {
+        String whole = get("/Duas/Juz%2030.mp3", null);
+        assertEquals(200, status(whole));
+        assertTrue(whole.contains("Accept-Ranges: bytes") && whole.endsWith("\r\n\r\n0123456789"));
+        assertEquals(206, status(part("bytes=2-4")));
+        assertTrue(part("bytes=2-4").contains("Content-Range: bytes 2-4/10"));
+        assertTrue(part("bytes=2-4").endsWith("\r\n\r\n234"));
+        assertTrue(part("bytes=7-").endsWith("\r\n\r\n789"));
+        assertTrue(part("bytes=0-999").endsWith("\r\n\r\n0123456789"));
+        assertTrue(part("bytes=-2").endsWith("\r\n\r\n89"));
+        assertEquals(416, status(part("bytes=10-")));
+        assertEquals("odd ranges are ignored", 200, status(part("bytes=-")));
+    }
+
+    @Test
+    public void tellsSpeakersTheTime() throws IOException {
+        assertTrue(get("/api/state", PIN).matches("(?s).*X-Clock-Time: \\d{13}\r\n.*"));
     }
 
     @Test

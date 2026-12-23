@@ -24,6 +24,14 @@ Both devices must be on the same Wi-Fi. From the remote you can play or stop any
 
 Anyone on your Wi-Fi with the PIN can control the clock. **Change PIN** signs every other device out.
 
+## Using a phone as an extra speaker
+
+Open the remote on the phone, and under **Now** turn on **Play the clock's sound on this phone too**. It then plays every azan, dua and tasbeeh together with the clock, at its own volume. You can do this on several phones at once.
+
+- Keep the page open and the phone plugged in. Some phones, iPhones especially, may stop a page once the screen locks, so set the screen to stay on.
+- To hear sound only from the phone, turn the clock's volumes down to 0. Do not mute the clock, as that silences the speakers too.
+- After reloading the page, turn the speaker on again. Browsers only allow sound after a tap.
+
 ## Duas
 
 Under **Duas**, choose a day and add a dua. It can play at a set time, or before or after a prayer. **Copy to every day** repeats it through the week.

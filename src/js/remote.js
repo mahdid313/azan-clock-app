@@ -2,12 +2,17 @@
 // It is served by the clock itself (see RemoteServer.java).
 
 import { applyLook } from './clock-view.js';
+import { trackUrl } from './catalog.js';
+import { chimeUrl, silenceUrl } from './chime.js';
 import { $, h, icon, setText, toast } from './dom.js';
 import { createPanels, mountTabs } from './panels.js';
 import { applyCommand } from './settings.js';
+import { ClockSync, Speaker } from './speaker.js';
 
 const PIN = 'azanClockPin';
 const POLL = 1500;
+const SPEAKER_POLL = 400;
+const SPEAKER_VOLUME = 'azanClockSpeakerVolume';
 // After a change here, trust our own copy for a moment: the clock's next
 // report may have been written just before the change reached it.
 const SETTLE = 1500;
@@ -68,6 +73,57 @@ function flush() {
   });
 }
 
+// --- this phone as a speaker ---
+
+const sync = new ClockSync();
+const speaker = new Speaker({
+  audio: new Audio(),
+  keepAlive: new Audio(),
+  urlFor: (playing) => (playing.chime ? chimeUrl() : `/${trackUrl(playing.kind, playing.file)}`),
+  silenceUrl,
+  now: () => Date.now() + sync.offset,
+  onError: toast,
+});
+setInterval(() => speaker.align(), 250);
+
+function speakerGroup() {
+  const on = h('input', { type: 'checkbox', role: 'switch', id: 'speaker-on' });
+  const volume = h('input', { type: 'range', min: 0, max: 100, step: 5, id: 'speaker-volume' });
+  const out = h('output', {});
+  const saved = parseInt(localStorage.getItem(SPEAKER_VOLUME), 10);
+  volume.value = saved >= 0 ? saved : 100;
+  const setVolume = () => {
+    out.textContent = `${volume.value}%`;
+    volume.style.setProperty('--fill', `${volume.value}%`);
+    speaker.audio.volume = volume.value / 100;
+    localStorage.setItem(SPEAKER_VOLUME, volume.value);
+  };
+  volume.addEventListener('input', setVolume);
+  setVolume();
+  const volumeRow = h('div', { class: 'row', hidden: true },
+    h('div', { class: 'row-label' }, h('label', { for: 'speaker-volume' }, 'This phone')),
+    h('div', { class: 'slider' }, volume, out));
+  on.addEventListener('change', () => {
+    volumeRow.hidden = !on.checked;
+    if (!on.checked) {
+      speaker.disable();
+      return;
+    }
+    speaker.enable().then(() => schedulePoll(0)).catch(() => {
+      on.checked = false;
+      volumeRow.hidden = true;
+      toast('This browser would not allow sound. Try again.');
+    });
+  });
+  return h('section', { class: 'group' }, h('h3', {}, 'Speaker'),
+    h('div', { class: 'row' },
+      h('div', { class: 'row-label' },
+        h('label', { for: 'speaker-on' }, 'Play the clock’s sound on this phone too'),
+        h('small', {}, 'Keep this page open. Turn it on again if you reload.')),
+      h('span', { class: 'switch' }, on, h('i', {}))),
+    volumeRow);
+}
+
 // --- state ---
 
 function schedulePoll(delay) {
@@ -76,7 +132,12 @@ function schedulePoll(delay) {
 }
 
 function poll() {
-  api('state').then((res) => res.json()).then((next) => {
+  const sent = Date.now();
+  api('state').then((res) => {
+    sync.add(parseInt(res.headers.get('X-Clock-Time'), 10), sent, Date.now());
+    return res.json();
+  }).then((next) => {
+    speaker.update(next.playing);
     misses = 0;
     $('offline').hidden = true;
     const settling = state && (sending || outbox.length || Date.now() - changedAt < SETTLE);
@@ -88,13 +149,14 @@ function poll() {
     $('pairing').hidden = true;
     $('remote').hidden = false;
     draw();
-    schedulePoll(POLL);
+    schedulePoll(speaker.on ? SPEAKER_POLL : POLL);
   }).catch(handleFailure);
 }
 
 function handleFailure(err) {
   if (err.status === 401 || err.status === 429) {
     clearTimeout(pollTimer);
+    speaker.update(null);
     const message = err.status === 429 ? 'Too many wrong PINs. Wait a minute, then try again.'
       : pin ? 'That PIN is not right. Check the clock and try again.' : '';
     if (err.status === 401) { pin = ''; localStorage.removeItem(PIN); }
@@ -104,6 +166,7 @@ function handleFailure(err) {
     return;
   }
   misses += 1;
+  if (misses > 5) speaker.update(null);
   if (misses > 1) {
     $('offline').hidden = false;
     if (!state) { $('remote').hidden = false; }
@@ -119,7 +182,8 @@ function homePanel() {
   const board = h('ol', { id: 'remote-board' });
   const node = h('div', { class: 'panel', id: 'panel-home' },
     h('section', { class: 'group' }, h('h3', { id: 'remote-day' }, 'Today'), board),
-    h('section', { class: 'group' }, h('h3', {}, 'Volume'), panels.volumes()));
+    h('section', { class: 'group' }, h('h3', {}, 'Clock volume'), panels.volumes()),
+    speakerGroup());
   return { id: 'home', title: 'Now', node };
 }
 

@@ -19,12 +19,15 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * A very small web server for the phone remote. It does three things:
  *
  * <pre>
  *   GET  /              the remote page and the files it needs
+ *   GET  /Azan/...      recordings, for phones acting as speakers
  *   GET  /api/state     what the clock is doing   (PIN required)
  *   POST /api/command   ask the clock to do something   (PIN required)
  * </pre>
@@ -51,6 +54,7 @@ public class RemoteServer {
     static final long LOCKOUT_MS = 60_000;
     private static final int PORTS_TO_TRY = 5;
     private static final int TIMEOUT_MS = 10_000;
+    private static final Pattern RANGE = Pattern.compile("bytes=(\\d{0,15})-(\\d{0,15})");
 
     private final Assets assets;
     private final CommandListener listener;
@@ -212,7 +216,11 @@ public class RemoteServer {
             return;
         }
         if (!method.equals("GET") && !method.equals("HEAD")) throw new HttpError(405);
-        sendAsset(out, path, method.equals("HEAD"));
+        if (path.matches("/(Azan|Duas|Tasbeeh)/([A-Za-z0-9_-]|%20)+\\.mp3")) {
+            sendRecording(out, path.substring(1).replace("%20", " "), headers.get("range"), method.equals("HEAD"));
+        } else {
+            sendAsset(out, path, method.equals("HEAD"));
+        }
     }
 
     private void checkPin(String address, String given) throws HttpError {
@@ -253,6 +261,58 @@ public class RemoteServer {
             send(out, 200, typeOf(file), readAll(asset), headOnly);
         } finally {
             asset.close();
+        }
+    }
+
+    /**
+     * Streams a recording. Phones ask for parts of the file ("Range") to skip
+     * ahead, and iPhones will not play audio from a server that cannot do it.
+     */
+    private void sendRecording(OutputStream out, String file, String range, boolean headOnly) throws IOException, HttpError {
+        InputStream recording;
+        try {
+            recording = assets.open(file);
+        } catch (IOException e) {
+            throw new HttpError(404);
+        }
+        try {
+            // For files and Android assets alike, this is the whole length.
+            long size = recording.available();
+            long from = 0;
+            long to = size - 1;
+            Matcher wanted = RANGE.matcher(range == null ? "" : range);
+            boolean partial = wanted.matches() && !(wanted.group(1).isEmpty() && wanted.group(2).isEmpty());
+            if (partial) {
+                if (wanted.group(1).isEmpty()) {
+                    from = Math.max(0, size - Long.parseLong(wanted.group(2)));
+                } else {
+                    from = Long.parseLong(wanted.group(1));
+                    if (!wanted.group(2).isEmpty()) to = Math.min(to, Long.parseLong(wanted.group(2)));
+                }
+                if (from > to) throw new HttpError(416);
+            }
+            StringBuilder extra = new StringBuilder("Accept-Ranges: bytes\r\n");
+            if (partial) extra.append("Content-Range: bytes ").append(from).append('-').append(to).append('/').append(size).append("\r\n");
+            sendHead(out, partial ? 206 : 200, "audio/mpeg", to - from + 1, extra.toString());
+            if (!headOnly) copy(recording, out, from, to - from + 1);
+            out.flush();
+        } finally {
+            recording.close();
+        }
+    }
+
+    private static void copy(InputStream in, OutputStream out, long skip, long length) throws IOException {
+        byte[] buffer = new byte[32 * 1024];
+        while (skip > 0) {
+            long n = in.skip(skip);
+            if (n <= 0) throw new IOException("Could not skip ahead");
+            skip -= n;
+        }
+        while (length > 0) {
+            int n = in.read(buffer, 0, (int) Math.min(buffer.length, length));
+            if (n < 0) throw new IOException("The recording ended early");
+            out.write(buffer, 0, n);
+            length -= n;
         }
     }
 
@@ -316,17 +376,23 @@ public class RemoteServer {
     }
 
     private static void send(OutputStream out, int status, String type, byte[] body, boolean headOnly) throws IOException {
+        sendHead(out, status, type, body.length, "");
+        if (!headOnly) out.write(body);
+        out.flush();
+    }
+
+    private static void sendHead(OutputStream out, int status, String type, long length, String extra) throws IOException {
         StringBuilder head = new StringBuilder("HTTP/1.1 ").append(status).append(status < 400 ? " OK" : " Error").append("\r\n");
         if (type != null) head.append("Content-Type: ").append(type).append("\r\n");
-        if (status != 204) head.append("Content-Length: ").append(body.length).append("\r\n");
-        head.append("Cache-Control: no-store\r\n")
+        if (status != 204) head.append("Content-Length: ").append(length).append("\r\n");
+        // Same clock as Date.now() in the app, so speakers can work out the time difference.
+        head.append("X-Clock-Time: ").append(System.currentTimeMillis()).append("\r\n");
+        head.append(extra).append("Cache-Control: no-store\r\n")
             .append("X-Content-Type-Options: nosniff\r\n")
             .append("X-Frame-Options: DENY\r\n")
             .append("Referrer-Policy: no-referrer\r\n")
             .append("Connection: close\r\n\r\n");
         out.write(head.toString().getBytes(StandardCharsets.ISO_8859_1));
-        if (!headOnly) out.write(body);
-        out.flush();
     }
 
     private static void closeQuietly(java.io.Closeable c) {

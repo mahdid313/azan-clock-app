@@ -1,6 +1,6 @@
 # Azan Clock
 
-Turns an old Android phone into a prayer clock for the wall. It shows the time and the day's prayer times, plays the azan, plays the duas you schedule and gives tasbeeh reminders. You can control it from another phone on the same Wi-Fi.
+Turns an old Android phone into a prayer clock for the wall. It shows the time and the day's prayer times, plays the azan, plays the duas you schedule and gives tasbeeh reminders. You can control it from another phone on the same Wi-Fi, and use that phone as an extra speaker.
 
 - [USER_GUIDE.md](USER_GUIDE.md): setting up and using the clock
 - [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md): making the APK
@@ -40,6 +40,7 @@ src/                    the app (this folder is packed into the APK)
   js/settings.js        settings, and the only code that changes them
   js/clock-view.js      draws the clock        js/panels.js   settings screens, shared with the remote
   js/remote-host.js     the clock's side of the remote      js/remote.js   the phone's side
+  js/speaker.js         keeps a phone acting as a speaker in step with the clock
   js/catalog.js         the list of recordings and cities
   Timing/               timetables             Azan/ Duas/ Tasbeeh/   your recordings (not in git)
 android/app/src/main/java/com/azanclock/app/
