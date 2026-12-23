@@ -1,5 +1,5 @@
 // Where timetables come from: the built-in cities, files the user added, and
-// files downloaded by updates.js.
+// files from the library (library.js).
 
 import { CITIES } from './catalog.js';
 import { parseTimetable } from './prayer-times.js';
