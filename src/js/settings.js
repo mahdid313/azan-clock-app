@@ -2,7 +2,7 @@
 // The clock's own screen and the phone remote both send the same small commands
 // through applyCommand(), so nothing unchecked ever reaches the saved settings.
 
-import { AZANS, CITIES, DUAS, TASBEEHS, findTrack } from './catalog.js';
+import { AZANS, CITIES, DUAS, isRecordingName } from './catalog.js';
 
 export const DUA_ANCHORS = ['Fajr', 'Sunrise', 'Zohr', 'Maghrib'];
 export const FIXED_TIME = 'Fixed Time';
@@ -19,7 +19,17 @@ const int = (min, max, fallback) => ({
 });
 const isClock = (v) => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 const clock = (fallback) => ({ fallback, read: (v) => (isClock(v) ? v : undefined) });
-const files = (tracks) => tracks.map((t) => t.file);
+// Only the form of the name is checked. The file may be one that has not been
+// downloaded yet, and a missing recording must not wipe the choice.
+const recording = (fallback) => ({ fallback, read: (v) => (v === fallback || isRecordingName(v) ? v : undefined) });
+
+/** Accepts "owner/name" or a pasted GitHub address; an empty text turns the library off. */
+function readRepo(v) {
+  if (typeof v !== 'string') return undefined;
+  if (!v.trim()) return '';
+  const m = /^(?:https?:\/\/)?(?:www\.)?(?:github\.com\/)?([\w-]{1,40}\/[\w.-]{1,100}?)(?:\.git)?(?:\/.*)?$/i.exec(v.trim());
+  return m ? m[1] : undefined;
+}
 
 const SCHEMA = {
   theme: oneOf(['green', 'blue', 'purple', 'black'], 'green'),
@@ -41,7 +51,7 @@ const SCHEMA = {
   autoDim: bool(false),
   timingCSV: { fallback: CITIES[0].file, read: (v) => (typeof v === 'string' && v && v.length < 200 ? v : undefined) },
   adjustBST: bool(true),
-  azanAudio: oneOf(files(AZANS), AZANS[0].file),
+  azanAudio: recording(AZANS[0].file),
   volumeAzan: int(0, 100, 100),
   volumeDuas: int(0, 100, 70),
   volumeTasbeeh: int(0, 100, 70),
@@ -49,12 +59,13 @@ const SCHEMA = {
   tasbeehStart: clock('08:00'),
   tasbeehEnd: clock('21:30'),
   tasbeehFrequency: oneOf([15, 30, 60], 30),
-  tasbeehAudio: oneOf(['rotate'].concat(files(TASBEEHS)), 'rotate'),
+  tasbeehAudio: recording('rotate'),
   azanQuietMinutes: oneOf([0, 5, 10, 15, 30], 5),
+  libraryRepo: { fallback: '', read: readRepo },
 };
 
 function cleanDua(entry) {
-  if (!entry || !findTrack('dua', entry.audio)) return null;
+  if (!entry || !isRecordingName(entry.audio)) return null;
   // Older versions marked a fixed time only by its "08:00" offset.
   if (entry.prayer === FIXED_TIME || isClock(entry.offset)) {
     return { prayer: FIXED_TIME, offset: isClock(entry.offset) ? entry.offset : '08:00', audio: entry.audio };

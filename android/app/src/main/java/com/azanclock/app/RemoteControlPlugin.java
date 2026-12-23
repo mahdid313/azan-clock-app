@@ -1,29 +1,46 @@
 package com.azanclock.app;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
 import java.net.SocketException;
+import java.net.URL;
 import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Connects the web app (js/remote-host.js) to {@link RemoteServer}. */
+/** Connects the web app (js/native.js) to {@link RemoteServer} and {@link Recordings}. */
 @CapacitorPlugin(name = "RemoteControl")
 public class RemoteControlPlugin extends Plugin {
 
     private static final int PORT = 8765;
+    private final ExecutorService downloads = Executors.newSingleThreadExecutor();
     private RemoteServer server;
+    private Recordings recordings;
 
     @Override
     public void load() {
-        server = new RemoteServer(
-            path -> getContext().getAssets().open("public/" + path),
-            json -> notifyListeners("command", new JSObject().put("json", json))
-        );
+        recordings = new Recordings(new File(getContext().getFilesDir(), "recordings"));
+        recordings.removePartials();
+        server = new RemoteServer(path -> getContext().getAssets().open("public/" + path), recordings, new RemoteServer.Listener() {
+            @Override
+            public void onCommand(String json) {
+                notifyListeners("command", new JSObject().put("json", json));
+            }
+
+            @Override
+            public void onRecordingAdded() {
+                notifyListeners("recordingAdded", new JSObject());
+            }
+        });
     }
 
     @PluginMethod
@@ -58,8 +75,43 @@ public class RemoteControlPlugin extends Plugin {
         call.resolve(info());
     }
 
+    /** { root, Azan: [names], Duas: [names], Tasbeeh: [names] } */
+    @PluginMethod
+    public void listRecordings(PluginCall call) {
+        JSObject result = new JSObject().put("root", recordings.getRoot().getAbsolutePath());
+        for (String folder : Recordings.FOLDERS) result.put(folder, new JSArray(recordings.list(folder)));
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public void deleteRecording(PluginCall call) {
+        try {
+            recordings.delete(call.getString("folder"), call.getString("name"));
+            call.resolve();
+        } catch (IOException e) {
+            call.reject(e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod
+    public void downloadRecording(PluginCall call) {
+        downloads.execute(() -> {
+            try {
+                URL url = new URL(call.getString("url"));
+                if (!url.getProtocol().equals("https") || !url.getHost().equals("raw.githubusercontent.com")) {
+                    throw new IOException("Recordings are only downloaded from GitHub");
+                }
+                recordings.download(call.getString("folder"), call.getString("name"), url, call.getInt("size", 0));
+                call.resolve();
+            } catch (IOException | RuntimeException e) {
+                call.reject(e.getMessage(), new Exception(e));
+            }
+        });
+    }
+
     @Override
     protected void handleOnDestroy() {
+        downloads.shutdownNow();
         server.stop();
     }
 

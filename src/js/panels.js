@@ -1,7 +1,7 @@
 // The settings screens. The clock and the phone remote show exactly the same
 // ones: each control reads from a `state` object and calls `send(command)`.
 
-import { AZANS, DUAS, LIBRARY, TASBEEHS } from './catalog.js';
+import { AZANS, LIBRARY } from './catalog.js';
 import { DUA_ANCHORS, FIXED_TIME } from './settings.js';
 import { h, icon, replaceChildren } from './dom.js';
 
@@ -11,9 +11,11 @@ let ids = 0;
 
 /**
  * @param {(command: object) => void} send
+ * @param {(kind: string, file: File, onProgress: (percent) => void) => Promise} [upload]
+ *   how to send a recording to the clock; left out on the clock itself
  * @returns {{ sections: {id, title, node}[], volume(kind): Node, sync(state): void }}
  */
-export function createPanels(send) {
+export function createPanels(send, upload) {
   const syncers = [];
   const onSync = (fn) => syncers.push(fn);
   const set = (key, value) => send({ type: 'set', key, value });
@@ -51,6 +53,29 @@ export function createPanels(send) {
     const el = h('select', { onchange: () => set(key, numeric ? Number(el.value) : el.value) }, options(list));
     onSync((s) => syncValue(el, s.settings[key]));
     return row(label, el, hint);
+  }
+
+  /** Keeps a list of recordings up to date as they are added and removed. */
+  function fillTracks(el, kind, state, current, first) {
+    const tracks = state.tracks[kind];
+    const list = (first || []).concat(tracks.map((t) => [t.file, t.name]));
+    // Keep showing a choice whose recording has gone, instead of silently changing it.
+    if (current && !list.some((o) => o[0] === current)) list.push([current, `${current} (missing)`]);
+    const key = JSON.stringify(list);
+    if (el.tracksKey !== key) {
+      const kept = el.value;
+      el.tracksKey = key;
+      replaceChildren(el, options(list));
+      if (!current && kept) el.value = kept;
+      if (el.selectedIndex < 0) el.selectedIndex = 0;
+    }
+    if (current) syncValue(el, current);
+  }
+
+  function trackSelect(key, kind, label, first) {
+    const el = h('select', { onchange: () => set(key, el.value) });
+    onSync((s) => fillTracks(el, kind, s, s.settings[key], first));
+    return row(label, el);
   }
 
   function choice(key, label, list) {
@@ -106,7 +131,6 @@ export function createPanels(send) {
     tasbeeh: () => slider('volumeTasbeeh', 'Tasbeeh volume', 0),
   };
   const group = (title, ...children) => h('section', { class: 'group' }, h('h3', {}, title), children);
-  const trackOptions = (tracks) => tracks.map((t) => [t.file, t.name]);
 
   // --- Display ---
 
@@ -169,7 +193,7 @@ export function createPanels(send) {
         h('div', { class: 'actions' }, file,
           h('button', { type: 'button', class: 'button', onclick: () => file.click() }, icon('add'), 'Add a timetable (CSV)'))),
       group('Azan',
-        select('azanAudio', 'Recording', trackOptions(AZANS)),
+        trackSelect('azanAudio', 'azan', 'Recording'),
         volume.azan(),
         h('div', { class: 'actions' }, playButton('azan', () => voice, 'Play azan'))),
     ];
@@ -180,7 +204,8 @@ export function createPanels(send) {
   function duas() {
     let day = new Date().getDay();
     let state = null;
-    const pick = h('select', { 'aria-label': 'Dua to play' }, options(trackOptions(DUAS)));
+    const pick = h('select', { 'aria-label': 'Dua to play' });
+    onSync((s) => fillTracks(pick, 'dua', s));
     const tabs = DAYS.map((name, i) => h('button', {
       type: 'button', onclick: () => { day = i; render(); },
     }, name.slice(0, 3)));
@@ -192,7 +217,7 @@ export function createPanels(send) {
       const update = (patch) => send({ type: 'updateDua', day, index, patch });
       const entry = () => state.settings.duaSchedule[day][index];
       const fixed = entry().prayer === FIXED_TIME;
-      const audio = h('select', { 'aria-label': 'Dua', onchange: () => update({ audio: audio.value }) }, options(trackOptions(DUAS)));
+      const audio = h('select', { 'aria-label': 'Dua', onchange: () => update({ audio: audio.value }) });
       const anchor = h('select', { 'aria-label': 'When', onchange: () => update({ prayer: anchor.value }) },
         options([[FIXED_TIME, 'At a set time']].concat(DUA_ANCHORS.map((a) => [a, a]))));
       const offset = fixed
@@ -205,7 +230,7 @@ export function createPanels(send) {
             h('button', { type: 'button', class: 'link', onclick: () => send({ type: 'copyDuaToAllDays', day, index }) }, 'Copy to every day'),
             h('button', { type: 'button', class: 'link danger', onclick: () => send({ type: 'removeDua', day, index }) }, 'Remove'))),
         sync() {
-          syncValue(audio, entry().audio);
+          fillTracks(audio, 'dua', state, entry().audio);
           syncValue(anchor, entry().prayer);
           syncValue(offset, entry().offset);
         },
@@ -258,10 +283,93 @@ export function createPanels(send) {
           [[0, 'Only during azan'], [5, '5 min either side'], [10, '10 min either side'], [15, '15 min either side'], [30, '30 min either side']],
           'Tasbeeh never plays over an azan or a dua', true)),
       group('Sound',
-        select('tasbeehAudio', 'Recording', [['rotate', 'Take turns']].concat(trackOptions(TASBEEHS))),
+        trackSelect('tasbeehAudio', 'tasbeeh', 'Recording', [['rotate', 'Take turns']]),
         volume.tasbeeh(),
         h('div', { class: 'actions' }, playButton('tasbeeh', () => file, 'Play tasbeeh'))),
     ];
+  }
+
+  // --- Library ---
+
+  const KIND_NAMES = { azan: 'Azan', dua: 'Dua', tasbeeh: 'Tasbeeh' };
+
+  function addRecording() {
+    let kind = 'dua';
+    const kinds = Object.keys(KIND_NAMES).map((k) => h('button', {
+      type: 'button', 'aria-pressed': String(k === kind), onclick: () => {
+        kind = k;
+        kinds.forEach((b, i) => b.setAttribute('aria-pressed', String(Object.keys(KIND_NAMES)[i] === k)));
+      },
+    }, KIND_NAMES[k]));
+    const progress = h('p', { class: 'note', role: 'status' });
+    const file = h('input', {
+      type: 'file', accept: '.mp3,.m4a,audio/mpeg,audio/mp4', multiple: true, class: 'visually-hidden', tabindex: '-1',
+      onchange: async () => {
+        const chosen = Array.from(file.files);
+        const target = kind;
+        file.value = '';
+        button.disabled = true;
+        const failed = [];
+        for (let i = 0; i < chosen.length; i += 1) {
+          const { name } = chosen[i];
+          try {
+            await upload(target, chosen[i], (percent) => { progress.textContent = `Sending ${name}: ${percent}%`; });
+          } catch (err) {
+            failed.push(`${name} was not added. ${err.message}`);
+          }
+        }
+        const sent = chosen.length - failed.length;
+        progress.textContent = (sent ? [`${sent} added to the clock.`] : []).concat(failed).join(' ');
+        button.disabled = false;
+      },
+    });
+    const button = h('button', { type: 'button', class: 'button', onclick: () => file.click() }, icon('add'), 'Choose recordings');
+    return [
+      row('Add as', h('div', { class: 'choice', role: 'group', 'aria-label': 'Add as' }, kinds)),
+      h('div', { class: 'actions' }, file, button, progress),
+    ];
+  }
+
+  function library() {
+    const list = h('div', {});
+    let shown = '';
+    const repo = h('input', {
+      type: 'text', placeholder: 'yourname/azan-library', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false',
+      onchange: () => { set('libraryRepo', repo.value); },
+    });
+    const note = h('p', { class: 'note', role: 'status' });
+    const check = h('button', { type: 'button', class: 'button', onclick: () => send({ type: 'syncLibrary' }) }, 'Check now');
+    onSync((s) => {
+      if (document.activeElement !== repo && repo.value !== s.settings.libraryRepo) repo.value = s.settings.libraryRepo;
+      note.textContent = s.library.note;
+      check.disabled = s.library.busy || !s.settings.libraryRepo;
+      const added = Object.keys(KIND_NAMES).reduce((all, kind) => all.concat(
+        s.tracks[kind].filter((t) => t.url).map((t) => Object.assign({ kind }, t))), []);
+      const key = JSON.stringify(added);
+      if (key === shown) return;
+      shown = key;
+      replaceChildren(list, added.length ? added.map((t) => h('div', { class: 'row' },
+        h('div', { class: 'row-label' }, h('span', {}, t.name),
+          h('small', {}, KIND_NAMES[t.kind] + (t.fromLibrary ? ', from your library' : ''))),
+        !t.fromLibrary && h('button', {
+          type: 'button', class: 'link', 'aria-label': `Remove ${t.name}`,
+          onclick: () => send({ type: 'removeRecording', kind: t.kind, file: t.file }),
+        }, 'Remove'))) : [h('p', { class: 'empty' }, 'Nothing added yet.')]);
+    });
+    const parts = [
+      group(upload ? 'Add from this phone' : 'Add from another phone', upload ? addRecording()
+        : h('p', { class: 'empty' }, 'Open the remote on the phone that has the recordings, and send them from its Library tab.')),
+      group('Automatic downloads',
+        row('GitHub library', repo, 'Every 6 hours the clock fetches what is new'),
+        h('div', { class: 'actions' }, check, note)),
+      group('Added recordings', list),
+    ];
+    const unavailable = group('Library', h('p', { class: 'empty' }, 'Adding recordings works in the Android app. This page is running in a browser.'));
+    onSync((s) => {
+      parts.forEach((p) => { p.hidden = !s.library.available; });
+      unavailable.hidden = s.library.available;
+    });
+    return parts.concat(unavailable);
   }
 
   const section = (id, title, children) => ({ id, title, node: h('div', { class: 'panel', id: `panel-${id}` }, children) });
@@ -271,6 +379,7 @@ export function createPanels(send) {
       section('azan', 'Azan', azan()),
       section('duas', 'Duas', duas()),
       section('tasbeeh', 'Tasbeeh', tasbeeh()),
+      section('library', 'Library', library()),
     ],
     volumes: () => Object.keys(LIBRARY).map((kind) => volume[kind]()),
     sync: (state) => syncers.forEach((fn) => fn(state)),

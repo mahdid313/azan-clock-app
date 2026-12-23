@@ -5,9 +5,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UnsupportedEncodingException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HashMap;
@@ -30,6 +33,7 @@ import java.util.regex.Pattern;
  *   GET  /Azan/...      recordings, for phones acting as speakers
  *   GET  /api/state     what the clock is doing   (PIN required)
  *   POST /api/command   ask the clock to do something   (PIN required)
+ *   PUT  /api/recordings/Duas/Name.mp3   add a recording   (PIN required)
  * </pre>
  *
  * The PIN travels in a custom header, which other websites cannot make a
@@ -43,9 +47,11 @@ public class RemoteServer {
         InputStream open(String path) throws IOException;
     }
 
-    /** Receives each accepted command, on a background thread. */
-    public interface CommandListener {
+    /** Hears about accepted commands and new recordings, on a background thread. */
+    public interface Listener {
         void onCommand(String json);
+
+        void onRecordingAdded();
     }
 
     static final int MAX_HEADER = 16 * 1024;
@@ -57,7 +63,8 @@ public class RemoteServer {
     private static final Pattern RANGE = Pattern.compile("bytes=(\\d{0,15})-(\\d{0,15})");
 
     private final Assets assets;
-    private final CommandListener listener;
+    private final Recordings recordings;
+    private final Listener listener;
     private final Map<String, Failures> failures = new LinkedHashMap<String, Failures>(16, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Failures> eldest) {
@@ -84,8 +91,9 @@ public class RemoteServer {
         }
     }
 
-    public RemoteServer(Assets assets, CommandListener listener) {
+    public RemoteServer(Assets assets, Recordings recordings, Listener listener) {
         this.assets = assets;
+        this.recordings = recordings;
         this.listener = listener;
     }
 
@@ -176,7 +184,7 @@ public class RemoteServer {
                 handle(client, out);
             } catch (HttpError e) {
                 send(out, e.status, "text/plain; charset=utf-8", new byte[0], false);
-                drain(client);
+                drain(client, MAX_BODY);
             }
         } catch (IOException | RuntimeException e) {
             // The other device went away or sent nonsense. Nothing to do.
@@ -210,17 +218,52 @@ public class RemoteServer {
             } else if (path.equals("/api/command") && method.equals("POST")) {
                 listener.onCommand(new String(readBody(in, headers.get("content-length")), StandardCharsets.UTF_8));
                 send(out, 204, null, new byte[0], false);
+            } else if (path.startsWith("/api/recordings/") && method.equals("PUT")) {
+                addRecording(client, in, out, path.substring("/api/recordings/".length()), headers.get("content-length"));
             } else {
                 throw new HttpError(404);
             }
             return;
         }
         if (!method.equals("GET") && !method.equals("HEAD")) throw new HttpError(405);
-        if (path.matches("/(Azan|Duas|Tasbeeh)/([A-Za-z0-9_-]|%20)+\\.mp3")) {
-            sendRecording(out, path.substring(1).replace("%20", " "), headers.get("range"), method.equals("HEAD"));
+        String[] recording = recordingName(path.substring(1));
+        if (recording != null) {
+            sendRecording(out, recording, headers.get("range"), method.equals("HEAD"));
         } else {
             sendAsset(out, path, method.equals("HEAD"));
         }
+    }
+
+    /** "Duas/Juz%2030.mp3" as folder and name, or null if it is not a recording. */
+    private static String[] recordingName(String path) {
+        String[] parts = path.split("/", -1);
+        if (parts.length != 2) return null;
+        try {
+            // "+" is itself in a path; URLDecoder would make it a space.
+            String name = URLDecoder.decode(parts[1].replace("+", "%2B"), "UTF-8");
+            return Recordings.isValid(parts[0], name) ? new String[] {parts[0], name} : null;
+        } catch (UnsupportedEncodingException | IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private void addRecording(Socket client, InputStream in, OutputStream out, String path, String lengthHeader) throws IOException, HttpError {
+        String[] recording = recordingName(path);
+        if (recording == null) throw new HttpError(400);
+        try {
+            recordings.save(recording[0], recording[1], in, Long.parseLong(lengthHeader));
+        } catch (NumberFormatException e) {
+            throw new HttpError(411);
+        } catch (SocketTimeoutException e) {
+            throw e;
+        } catch (IOException e) {
+            byte[] reason = String.valueOf(e.getMessage()).getBytes(StandardCharsets.UTF_8);
+            send(out, 422, "text/plain; charset=utf-8", reason, false);
+            drain(client, Recordings.MAX_SIZE);
+            return;
+        }
+        listener.onRecordingAdded();
+        send(out, 204, null, new byte[0], false);
     }
 
     private void checkPin(String address, String given) throws HttpError {
@@ -268,10 +311,11 @@ public class RemoteServer {
      * Streams a recording. Phones ask for parts of the file ("Range") to skip
      * ahead, and iPhones will not play audio from a server that cannot do it.
      */
-    private void sendRecording(OutputStream out, String file, String range, boolean headOnly) throws IOException, HttpError {
+    private void sendRecording(OutputStream out, String[] name, String range, boolean headOnly) throws IOException, HttpError {
         InputStream recording;
         try {
-            recording = assets.open(file);
+            recording = recordings.open(name[0], name[1]);
+            if (recording == null) recording = assets.open(name[0] + "/" + name[1]);
         } catch (IOException e) {
             throw new HttpError(404);
         }
@@ -293,7 +337,8 @@ public class RemoteServer {
             }
             StringBuilder extra = new StringBuilder("Accept-Ranges: bytes\r\n");
             if (partial) extra.append("Content-Range: bytes ").append(from).append('-').append(to).append('/').append(size).append("\r\n");
-            sendHead(out, partial ? 206 : 200, "audio/mpeg", to - from + 1, extra.toString());
+            String type = name[1].toLowerCase(Locale.ROOT).endsWith(".m4a") ? "audio/mp4" : "audio/mpeg";
+            sendHead(out, partial ? 206 : 200, type, to - from + 1, extra.toString());
             if (!headOnly) copy(recording, out, from, to - from + 1);
             out.flush();
         } finally {
@@ -360,12 +405,13 @@ public class RemoteServer {
      * Reads what is left of a refused request. Closing with unread data would
      * reset the connection, and the browser would never see the answer.
      */
-    private static void drain(Socket client) throws IOException {
+    private static void drain(Socket client, long limit) throws IOException {
         client.shutdownOutput();
         client.setSoTimeout(1_000);
         InputStream in = client.getInputStream();
         byte[] buffer = new byte[16 * 1024];
-        for (int total = 0, n; total < MAX_BODY && (n = in.read(buffer)) > 0; ) total += n;
+        int n;
+        for (long total = 0; total < limit && (n = in.read(buffer)) > 0; ) total += n;
     }
 
     private static byte[] readAll(InputStream in) throws IOException {

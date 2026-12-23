@@ -2,7 +2,7 @@
 // It is served by the clock itself (see RemoteServer.java).
 
 import { applyLook } from './clock-view.js';
-import { trackUrl } from './catalog.js';
+import { LIBRARY, isRecordingName, trackUrl } from './catalog.js';
 import { chimeUrl, silenceUrl } from './chime.js';
 import { $, h, icon, setText, toast } from './dom.js';
 import { createPanels, mountTabs } from './panels.js';
@@ -176,7 +176,26 @@ function handleFailure(err) {
 
 // --- screen ---
 
-const panels = createPanels(send);
+/** XMLHttpRequest, because fetch cannot report how much has been sent. */
+function upload(kind, file, onProgress) {
+  let name = file.name.replace(/[/\\\x00-\x1f\x7f%?#"<>|:*]/g, '-').replace(/^\.+/, '');
+  if (name.length > 80) name = name.slice(0, 70).trim() + name.slice(name.lastIndexOf('.'));
+  if (!isRecordingName(name)) return Promise.reject(new Error('Only MP3 and M4A recordings work.'));
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open('PUT', `/api/recordings/${LIBRARY[kind].folder}/${encodeURIComponent(name)}`);
+    request.setRequestHeader('X-Azan-Pin', pin);
+    request.upload.onprogress = (e) => onProgress(Math.floor((e.loaded / file.size) * 100));
+    request.onload = () => {
+      if (request.status === 204) resolve();
+      else reject(new Error(request.status === 422 ? `${request.responseText}.` : `The clock refused it (${request.status}).`));
+    };
+    request.onerror = () => reject(new Error('The connection to the clock was lost.'));
+    request.send(file);
+  });
+}
+
+const panels = createPanels(send, upload);
 
 function homePanel() {
   const board = h('ol', { id: 'remote-board' });

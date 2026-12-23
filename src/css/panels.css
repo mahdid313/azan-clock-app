@@ -18,7 +18,7 @@
 .row-label label, .row-label span { display: block; }
 .row-label small { display: block; margin-top: 2px; font-size: 13px; color: rgba(var(--ink), .72); }
 
-select, input[type='time'], input[inputmode] {
+select, input[type='time'], input[type='text'], input[inputmode] {
   min-height: 48px; padding: 0 12px; border: 1px solid rgba(var(--ink), .4); border-radius: 10px;
   background: var(--ground); max-width: 100%; min-width: 0;
 }
@@ -69,6 +69,10 @@ input[type='range']::-moz-range-thumb { width: 28px; height: 28px; border: 0; bo
 .dua-when > * + * { margin-left: 8px; }
 .dua-actions { display: flex; justify-content: space-between; }
 .link { min-height: 48px; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; text-align: left; }
+.note { margin-top: 10px; font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; }
+.note:empty { display: none; }
+.button:disabled { opacity: .5; cursor: default; }
+input::placeholder { color: rgba(var(--ink), .55); }
 .empty { padding: 14px 0; line-height: 1.5; color: rgba(var(--ink), .8); }
 
 .pairing { display: flex; align-items: center; padding: 12px 0 16px; line-height: 1.5; }

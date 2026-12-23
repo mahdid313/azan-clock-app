@@ -23,6 +23,19 @@ test('settings saved by version 1 carry over', () => {
   assert.deepEqual(s.duaSchedule[5], [{ prayer: 'Fixed Time', offset: '08:30', audio: 'dua-ahad.mp3' }]);
 });
 
+test('the library accepts a name or a pasted address', () => {
+  const read = (value) => applyCommand(normalizeSettings(null), { type: 'set', key: 'libraryRepo', value }).libraryRepo;
+  ['me/azan-library', 'https://github.com/me/azan-library', 'github.com/me/azan-library.git', ' https://github.com/me/azan-library/tree/main/Duas '].forEach((v) => {
+    assert.equal(read(v), 'me/azan-library', v);
+  });
+  ['me', 'https://evil.example/a/b', '../..', 'a/b?x=1'].forEach((v) => assert.equal(read(v), '', v));
+});
+
+test('a chosen recording is kept even if it is not downloaded yet', () => {
+  assert.equal(normalizeSettings({ azanAudio: 'New one.mp3' }).azanAudio, 'New one.mp3');
+  assert.equal(normalizeSettings({ azanAudio: '../x.mp3' }).azanAudio, 'Kadhmain.mp3');
+});
+
 test('bad commands change nothing', () => {
   const s = normalizeSettings(null);
   [

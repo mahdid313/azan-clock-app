@@ -5,7 +5,11 @@ function plugin(name) {
   return (cap && cap.Plugins && cap.Plugins[name]) || null;
 }
 
-export const remoteControl = () => plugin('RemoteControl');
+/** RemoteControlPlugin.java: the remote's server and the added recordings. */
+export const androidApp = () => plugin('RemoteControl');
+
+/** An address the page can play a file on this phone from. */
+export const fileUrl = (path) => window.Capacitor.convertFileSrc(path);
 
 let browserLock = null;
 export function keepScreenOn() {

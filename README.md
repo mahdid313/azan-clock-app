@@ -4,7 +4,7 @@ Turns an old Android phone into a prayer clock for the wall. It shows the time a
 
 - [USER_GUIDE.md](USER_GUIDE.md): setting up and using the clock
 - [BUILD_INSTRUCTIONS.md](BUILD_INSTRUCTIONS.md): making the APK
-- [UPDATE_SYSTEM.md](UPDATE_SYSTEM.md): sending new timetables to clocks (optional)
+- [LIBRARY.md](LIBRARY.md): a library of recordings that the clock downloads by itself
 
 ## Try it on a computer
 
@@ -40,11 +40,13 @@ src/                    the app (this folder is packed into the APK)
   js/settings.js        settings, and the only code that changes them
   js/clock-view.js      draws the clock        js/panels.js   settings screens, shared with the remote
   js/remote-host.js     the clock's side of the remote      js/remote.js   the phone's side
+  js/library.js         recordings added later: from a phone, or from a GitHub library
   js/speaker.js         keeps a phone acting as a speaker in step with the clock
   js/catalog.js         the list of recordings and cities
   Timing/               timetables             Azan/ Duas/ Tasbeeh/   your recordings (not in git)
 android/app/src/main/java/com/azanclock/app/
   RemoteServer.java     the small web server behind the remote
+  Recordings.java       recordings added after installing
 test/                   npm test
 ```
 

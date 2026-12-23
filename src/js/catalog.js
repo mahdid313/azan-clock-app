@@ -1,5 +1,5 @@
 // What ships with the app: recordings and built-in timetables.
-// To add a recording, drop the MP3 in the matching folder and add a line here.
+// More recordings can be added on the clock itself: see library.js.
 
 const track = (file, name) => ({ file, name });
 
@@ -58,9 +58,32 @@ export const PRAYERS = [
   { key: 'maghrib', name: 'Maghrib', arabic: 'المغرب', azan: true },
 ];
 
-export function findTrack(kind, file) {
-  const shelf = Object.prototype.hasOwnProperty.call(LIBRARY, kind) ? LIBRARY[kind] : null;
-  return (shelf && shelf.tracks.find((t) => t.file === file)) || null;
+/** Must agree with Recordings.java. */
+export function isRecordingName(file) {
+  return typeof file === 'string' && file.length <= 100
+    && /^[^./\\\x00-\x1f\x7f%?#"<>|:*][^/\\\x00-\x1f\x7f%?#"<>|:*]*\.(mp3|m4a)$/i.test(file);
+}
+
+/** "dua_kumayl.mp3" -> "dua kumayl" */
+export function niceName(file) {
+  return file.replace(/\.\w{3}$/, '').replace(/_+/g, ' ').trim();
+}
+
+/**
+ * Built-in recordings plus the ones added on this phone.
+ * An added file with a built-in name takes its place in the list.
+ * @param added { azan: [{ file, ... }], ... } from library.js
+ */
+export function allTracks(added) {
+  const out = {};
+  Object.keys(LIBRARY).forEach((kind) => {
+    const extra = (added && added[kind]) || [];
+    const find = (list, file) => list.find((t) => t.file === file);
+    out[kind] = LIBRARY[kind].tracks.map((t) => Object.assign({}, t, find(extra, t.file)))
+      .concat(extra.filter((t) => !find(LIBRARY[kind].tracks, t.file))
+        .map((t) => Object.assign({ name: niceName(t.file) }, t)));
+  });
+  return out;
 }
 
 export function trackUrl(kind, file) {

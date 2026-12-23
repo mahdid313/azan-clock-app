@@ -32,6 +32,13 @@ Open the remote on the phone, and under **Now** turn on **Play the clock's sound
 - To hear sound only from the phone, turn the clock's volumes down to 0. Do not mute the clock, as that silences the speakers too.
 - After reloading the page, turn the speaker on again. Browsers only allow sound after a tap.
 
+## Adding recordings
+
+- **From a phone:** open the remote on it, go to **Library**, choose Azan, Dua or Tasbeeh, and pick the MP3 files. They are sent straight to the clock.
+- **By itself:** the clock can download from a library you keep online. See [LIBRARY.md](LIBRARY.md).
+
+Added recordings then appear in every list, next to the built-in ones.
+
 ## Duas
 
 Under **Duas**, choose a day and add a dua. It can play at a set time, or before or after a prayer. **Copy to every day** repeats it through the week.

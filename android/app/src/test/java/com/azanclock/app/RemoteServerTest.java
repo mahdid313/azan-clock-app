@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -15,21 +16,39 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.After;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 public class RemoteServerTest {
 
     private static final String PIN = "123456";
     private final List<String> commands = new CopyOnWriteArrayList<>();
     private RemoteServer server;
+    private Recordings recordings;
+    private int added;
+
+    @Rule
+    public TemporaryFolder folder = new TemporaryFolder();
 
     @Before
     public void start() throws IOException {
+        recordings = new Recordings(folder.getRoot());
         server = new RemoteServer(path -> {
             if (path.equals("Duas/Juz 30.mp3")) return new ByteArrayInputStream("0123456789".getBytes(StandardCharsets.UTF_8));
             if (!path.equals("remote.html") && !path.equals("js/remote.js")) throw new FileNotFoundException(path);
             return new ByteArrayInputStream(("file " + path).getBytes(StandardCharsets.UTF_8));
-        }, commands::add);
+        }, recordings, new RemoteServer.Listener() {
+            @Override
+            public void onCommand(String json) {
+                commands.add(json);
+            }
+
+            @Override
+            public void onRecordingAdded() {
+                added++;
+            }
+        });
         server.start(0, PIN);
         server.setState("{\"title\":\"الفجر\"}");
     }
@@ -124,6 +143,40 @@ public class RemoteServerTest {
         assertTrue(part("bytes=-2").endsWith("\r\n\r\n89"));
         assertEquals(416, status(part("bytes=10-")));
         assertEquals("odd ranges are ignored", 200, status(part("bytes=-")));
+    }
+
+    private String put(String path, String pin, String body) throws IOException {
+        return raw("PUT /api/recordings/" + path + " HTTP/1.1\r\nX-Azan-Pin: " + pin + "\r\nContent-Length: " + body.length() + "\r\n\r\n" + body);
+    }
+
+    @Test
+    public void addsARecordingAndServesIt() throws IOException {
+        assertEquals(401, status(put("Duas/New.mp3", "999999", "ID3 sound")));
+        assertEquals(0, added);
+        assertEquals(204, status(put("Duas/%D8%AF%D8%B9%D8%A7%D8%A1%20(1).mp3", PIN, "ID3 sound")));
+        assertEquals(1, added);
+        assertEquals("[دعاء (1).mp3]", recordings.list("Duas").toString());
+        assertTrue(get("/Duas/%D8%AF%D8%B9%D8%A7%D8%A1%20(1).mp3", null).endsWith("ID3 sound"));
+    }
+
+    @Test
+    public void anAddedRecordingReplacesABuiltInOne() throws IOException {
+        put("Duas/Juz%2030.mp3", PIN, "newer");
+        assertTrue(get("/Duas/Juz%2030.mp3", null).endsWith("newer"));
+        recordings.delete("Duas", "Juz 30.mp3");
+        assertTrue(get("/Duas/Juz%2030.mp3", null).endsWith("0123456789"));
+    }
+
+    @Test
+    public void refusesBadRecordings() throws IOException {
+        for (String path : new String[] {"Duas/%2e%2e%2fx.mp3", "Duas/..%5cx.mp3", "Duas/.hidden.mp3", "Other/x.mp3", "Duas/x.exe", "Duas/a/b.mp3", "Duas/%zz.mp3"}) {
+            assertEquals(path, 400, status(put(path, PIN, "sound")));
+        }
+        assertTrue(put("Duas/page.mp3", PIN, "<html>").endsWith("That file is not a recording"));
+        // Cut off half way: nothing is kept, not even the partial file.
+        raw("PUT /api/recordings/Duas/half.mp3 HTTP/1.1\r\nX-Azan-Pin: " + PIN + "\r\nContent-Length: 100\r\n\r\nshort");
+        assertEquals(0, added);
+        assertEquals(0, new File(folder.getRoot(), "Duas").list().length);
     }
 
     @Test

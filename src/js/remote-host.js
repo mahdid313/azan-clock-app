@@ -4,7 +4,7 @@
 
 import qrcode from '../vendor/qrcode.js';
 import { h, replaceChildren } from './dom.js';
-import { remoteControl } from './native.js';
+import { androidApp } from './native.js';
 import { readJSON, writeJSON } from './storage.js';
 
 const SAVED = 'remoteControl'; // { enabled, pin }
@@ -16,7 +16,7 @@ function newPin() {
 }
 
 export function createRemoteHost({ onCommand, onError }) {
-  const plugin = remoteControl();
+  const plugin = androidApp();
   const saved = readJSON(SAVED, {});
   const config = {
     enabled: saved.enabled === true,

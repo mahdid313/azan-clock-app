@@ -27,7 +27,8 @@ Build on the same computer as last time and it installs over the old version, ke
 ## Common changes
 
 - **Colours and fonts:** the variables at the top of `src/css/theme.css`.
-- **Add a recording:** put the MP3 in its folder and add a line to `src/js/catalog.js`.
+- **Add a recording without rebuilding:** use the Library tab, see [LIBRARY.md](LIBRARY.md).
+- **Build in another recording:** put the MP3 in its folder and add a line to `src/js/catalog.js`.
 - **Add a built-in city:** put the CSV in `src/Timing` and add a line to `CITIES` in `src/js/catalog.js`.
 
 ## Tests
